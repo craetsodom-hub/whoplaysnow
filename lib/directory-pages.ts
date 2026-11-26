@@ -5,10 +5,14 @@ import {decorateEvent,normalizeArtworkName} from './artwork';
 import {channelName} from './event-seo';
 import {competitionIntro} from './page-intros';
 import {watchPages,watchPageHtml,countryName,type WatchPage} from './watch-pages';
+import {channelPages,channelPageHtml,countrySlug,type ChannelPage} from './channel-pages';
+import territories from './matches/viewing-territories.json' with {type:'json'};
 
 // One computation per schedule view: the sitemap, build and every page share it.
 const watchCache=new WeakMap<any[],WatchPage[]>();
 export const watchPagesFor=(events:any[])=>{let pages=watchCache.get(events);if(!pages){pages=watchPages(events);watchCache.set(events,pages);}return pages;};
+const channelCache=new WeakMap<any[],ChannelPage[]>();
+export const channelPagesFor=(events:any[])=>{let pages=channelCache.get(events);if(!pages){pages=channelPages(events);channelCache.set(events,pages);}return pages;};
 
 // Keep reviewed competitions discoverable between editions. Empty calendar
 // slots are not fixtures, and must not manufacture dates, opponents or TV.
@@ -66,5 +70,26 @@ export function registerDirectories(app:any,{schedule,shell,country,controls,ori
   const {title,body,description}=watchPageHtml(page,localized.length?localized:page.events,pages);
   res.send(shell(title,body,page.path,description,false,[{'@context':'https://schema.org','@type':'BreadcrumbList',itemListElement:[{'@type':'ListItem',position:1,name:'Competitions',item:origin+'/competitions'},{'@type':'ListItem',position:2,name:page.competition,item:origin+competitionPath(page.competition)},{'@type':'ListItem',position:3,name:countryName(page.code),item:origin+page.path}]}]));
  });
- app.get('/channels',async(req:any,res:any)=>{const data=await schedule(country(req));const c=country(req);const rows=new Map<string,any>();for(const e of upcoming(data))for(const b of e.broadcasts.filter((b:any)=>b.territory===c)){const row=rows.get(channelFeedKey(b))||{broadcast:b,events:[]};if(!row.events.some((x:any)=>x.id===e.id))row.events.push(e);rows.set(channelFeedKey(b),row);}const body='<main id="main" class="directory-page"><span class="kicker">YOUR SPORTS TV DIRECTORY</span><h1>FIND YOUR CHANNEL.</h1><p class="directory-intro">Channels and services with upcoming listings for '+esc((countries as any)[c])+'. These are published listings, not a complete list of sports broadcasters in this country.</p><form class="directory-country" method="get">'+controls({country:c})+'<button class="secondary" type="submit">Apply</button></form><div class="directory-grid">'+[...rows].sort((a,b)=>compareBroadcasters(a[1].broadcast,b[1].broadcast,c)).map(([name,row])=>'<article class="directory-card channel-card">'+channelBadge(row.broadcast)+'<div><h2 title="'+esc(channelDisplayName(row.broadcast))+'">'+esc(channelDisplayName(row.broadcast))+'</h2><small>'+row.events.length+' upcoming listings</small><a href="'+eventPath(row.events[0])+'?country='+c+'&countryMode=manual">Next: '+esc(row.events[0].title)+' →</a></div></article>').join('')+'</div>'+(!rows.size?'<div class="empty"><h2>No upcoming channel listings yet.</h2><p>Choose another country or return closer to kickoff.</p></div>':'')+'<section class="directory-section"><h2>Before you subscribe</h2><p>Open the match details and check the linked broadcaster’s current schedule. A service logo identifies the provider; it does not guarantee access to every event. Geographic restrictions, packages and blackout rules may apply.</p></section></main>';res.send(shell('Sports TV channels & streaming services',body,'/channels','Browse sports broadcasters with upcoming event listings in your country.',Boolean(req.query.country)));});
+ app.get('/channels',async(req:any,res:any)=>{const data=await schedule(country(req));const c=country(req);const rows=new Map<string,any>();for(const e of upcoming(data))for(const b of e.broadcasts.filter((b:any)=>b.territory===c)){const row=rows.get(channelFeedKey(b))||{broadcast:b,events:[]};if(!row.events.some((x:any)=>x.id===e.id))row.events.push(e);rows.set(channelFeedKey(b),row);}const channelLinks=new Map(channelPagesFor(data.events).filter((p:any)=>p.code===c).map((p:any)=>[p.feedKey,p.path]));const body='<main id="main" class="directory-page"><span class="kicker">YOUR SPORTS TV DIRECTORY</span><h1>FIND YOUR CHANNEL.</h1><p class="directory-intro">Channels and services with upcoming listings for '+esc((countries as any)[c])+'. These are published listings, not a complete list of sports broadcasters in this country.</p><form class="directory-country" method="get">'+controls({country:c})+'<button class="secondary" type="submit">Apply</button></form><div class="directory-grid">'+[...rows].sort((a,b)=>compareBroadcasters(a[1].broadcast,b[1].broadcast,c)).map(([name,row])=>'<article class="directory-card channel-card">'+channelBadge(row.broadcast)+'<div><h2 title="'+esc(channelDisplayName(row.broadcast))+'">'+(channelLinks.has(name)?'<a href="'+channelLinks.get(name)+'">'+esc(channelDisplayName(row.broadcast))+'</a>':esc(channelDisplayName(row.broadcast)))+'</h2><small>'+row.events.length+' upcoming listings</small><a href="'+eventPath(row.events[0])+'?country='+c+'&countryMode=manual">Next: '+esc(row.events[0].title)+' →</a></div></article>').join('')+'</div>'+(!rows.size?'<div class="empty"><h2>No upcoming channel listings yet.</h2><p>Choose another country or return closer to kickoff.</p></div>':'')+'<section class="directory-section"><h2>Before you subscribe</h2><p>Open the match details and check the linked broadcaster’s current schedule. A service logo identifies the provider; it does not guarantee access to every event. Geographic restrictions, packages and blackout rules may apply.</p></section></main>';res.send(shell('Sports TV channels & streaming services',body,'/channels','Browse sports broadcasters with upcoming event listings in your country.',Boolean(req.query.country)));});
+ const channelNotFound=(req:any,res:any)=>res.status(404).send(shell('Channel not found','<main id="main" class="article-page"><h1>CHANNEL NOT FOUND.</h1><p>No channel page is published for this channel and country. Listings appear here once a broadcaster has upcoming fixtures.</p><a class="primary" href="/channels">Browse channels</a></main>',req.path,'Channel not found.',true));
+ app.get('/channels/:slug',channelNotFound);
+ app.get('/channels/:slug/:country',async(req:any,res:any)=>{
+  const base=await schedule('GB');let pages=channelPagesFor(base.events);
+  const path=('/channels/'+req.params.slug+'/'+req.params.country).toLowerCase();
+  let page=pages.find(p=>p.path===path);
+  if(!page){
+   // A feed added only for its own country's view (a worldwide service the GB
+   // view does not carry) still resolves, as the watch pages' localised view does.
+   const code=(territories.territories as string[]).find(c=>countrySlug(c)===req.params.country.toLowerCase());
+   if(code&&code!=='GB'){const localPages=channelPagesFor((await schedule(code)).events);page=localPages.find(p=>p.path===path);if(page)pages=localPages;}
+  }
+  if(!page){channelNotFound(req,res);return;}
+  if(req.path!==page.path){res.redirect(301,page.path);return;}
+  // The country's own view carries its localised services for each fixture.
+  const local=await schedule(page.code),ids=new Set(page.events.map((e:any)=>e.id));
+  const localized=local.events.filter((e:any)=>ids.has(e.id)&&(e.broadcasts||[]).some((b:any)=>b.territory===page.code&&channelFeedKey(b)===page.feedKey)).sort((a:any,b:any)=>a.startsAt.localeCompare(b.startsAt));
+  const effective=localized.length?{...page,events:localized,broadcast:localized[0].broadcasts.find((b:any)=>b.territory===page.code&&channelFeedKey(b)===page.feedKey)}:page;
+  const {title,body,description}=channelPageHtml(effective,pages);
+  res.send(shell(title,body,page.path,description,false,[{'@context':'https://schema.org','@type':'BreadcrumbList',itemListElement:[{'@type':'ListItem',position:1,name:'Channels',item:origin+'/channels'},{'@type':'ListItem',position:2,name:page.name,item:origin+page.path}]}]));
+ });
 }

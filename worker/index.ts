@@ -56,6 +56,7 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
  const special=async(key:string,status:number,placeholder:string,extra:Record<string,string>={})=>{const entry=await lookup(env,origin,key);if(!entry)return new Response('Not found',{status});return reply({...entry,status,body:new TextEncoder().encode(new TextDecoder().decode(entry.body).replaceAll(placeholder,esc(path)))},head,extra);};
  const missing='__wpn_not_found__';
  const notFound=async()=>{const parts=path.split('/').slice(1);
+  if(parts[0]==='channels')return special('special:404-channel',404,'/channels/'+missing);
   if(parts[0]==='teams'&&parts.length===3)return special('special:404-team',404,'/teams/'+missing+'/'+missing);
   if(parts.length===2&&parts[0]==='competitions')return special('special:404-competition',404,'/competitions/'+missing);
   if(parts.length===2&&parts[0]==='sports')return special('special:404-sport',404,'/sports/'+missing);
