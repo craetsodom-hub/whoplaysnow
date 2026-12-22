@@ -113,7 +113,11 @@ for(const path of ['/movie/706857-bad-impulse','/movie/550','/actor/239019-kit-h
 
 // 5. Old /matches/{title}--{id} links to fixtures still on the schedule.
 const feed=(liveMode?await (await fetch(origin+'/api/schedule')).json():JSON.parse(await readFile(join(dist,'api/schedule.json'),'utf8'))).events as any[];
-const live=feed.filter((_,i)=>i%Math.max(1,Math.floor(feed.length/eventSample))===0);
+// Only fixtures still on the schedule (same 3-hour window the Worker uses for
+// legacy redirects). Sampling finished fixtures made the gate fail on a
+// correct 404 for a retired matchup and blocked a good deploy (21 Dec 2026).
+const upcoming=feed.filter(e=>Date.parse(e.startsAt)>Date.now()-3*3600000);
+const live=upcoming.filter((_,i)=>i%Math.max(1,Math.floor(upcoming.length/eventSample))===0);
 await pool(live,16,async e=>{
  const segment=e.canonicalPath?.split('/')[2]?.replace(/-\d{4}-\d{2}-\d{2}(?:-\d+)?$/,'');if(!segment)return;
  const path='/matches/'+segment+'--'+encodeURIComponent(String(e.id).toLowerCase()),hops=await follow(path),last=hops.at(-1)!;

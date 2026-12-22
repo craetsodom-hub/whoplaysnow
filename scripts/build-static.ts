@@ -98,7 +98,7 @@ phase('channels');
 // 4. Event records for /api/event and calendar files, keyed by every resolvable ID.
 const json=(value:any):Snapshot=>({status:200,type:'application/json',body:Buffer.from(JSON.stringify(value))});
 const aliasCounts=new Map<string,string[]>();
-for(const e of view.events){packs.set('id:'+e.id,json(e));for(const [provider,id] of Object.entries(matchSourceIds(e))){const prefix=provider==='thesportsdb'?'tsdb':provider;if(!['espn','sky','nba','laliga','tsdb'].includes(prefix))continue;const key=prefix+'-'+id;if(key!==e.id)aliasCounts.set(key,[...aliasCounts.get(key)||[],e.id]);}}
+for(const e of view.events){packs.set('id:'+e.id,json(e));if(e.id.toLowerCase()!==e.id&&!packs.has('id:'+e.id.toLowerCase()))packs.set('id:'+e.id.toLowerCase(),json({ref:e.id}));for(const [provider,id] of Object.entries(matchSourceIds(e))){const prefix=provider==='thesportsdb'?'tsdb':provider;if(!['espn','sky','nba','laliga','tsdb'].includes(prefix))continue;const key=prefix+'-'+id;if(key!==e.id)aliasCounts.set(key,[...aliasCounts.get(key)||[],e.id]);}}
 for(const [key,ids] of aliasCounts)if(ids.length===1&&!packs.has('id:'+key))packs.set('id:'+key,json({ref:ids[0]}));
 
 phase('eventRecords');
